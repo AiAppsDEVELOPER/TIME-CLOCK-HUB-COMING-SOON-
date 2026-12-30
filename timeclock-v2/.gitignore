@@ -1,0 +1,11 @@
+node_modules/
+functions/lib/
+*.json.key
+*-key.json
+report-*.json
+.env*
+!.env.example
+
+# setup leftovers
+pin-pepper-*.txt
+tests/node_modules/

@@ -1,0 +1,40 @@
+rules_version = '2';
+
+// Time Clock v2 — Storage rules
+//
+// The phone uploads its clock photo to a "pending" folder it alone can
+// write to. clockIn / clockOut (Cloud Functions) then check it and move it
+// into companies/{cid}/photos/, which apps can never write.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function inCo(cid) {
+      return request.auth != null && request.auth.token.cid == cid;
+    }
+
+    match /companies/{cid}/pending/{uid}/{file} {
+      allow create: if inCo(cid)
+        && request.auth.uid == uid
+        && file.matches('[A-Za-z0-9_-]{8,64}[.](jpg|webp)')
+        && request.resource.size < 3 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|webp)');
+    }
+
+    // Company logos, shown on the login screen: public to view, uploaded by that company's owners and admins.
+    // PNG, JPEG or WebP only (no SVG, which can carry scripts), up to 1 MB.
+    match /branding/{cid}/{file} {
+      allow read: if true;
+      allow create, update: if inCo(cid)
+        && request.auth.token.role in ['owner', 'admin']
+        && file.matches('logo-[A-Za-z0-9_-]{8,64}[.](png|jpg|webp)')
+        && request.resource.size < 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg|webp)');
+    }
+
+    match /companies/{cid}/photos/{file} {
+      allow read: if inCo(cid)
+        && request.auth.token.role in ['owner', 'admin', 'supervisor'];
+    }
+  }
+}

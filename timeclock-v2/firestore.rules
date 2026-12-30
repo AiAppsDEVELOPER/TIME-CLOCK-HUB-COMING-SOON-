@@ -1,0 +1,157 @@
+rules_version = '2';
+
+// Time Clock v2 — Firestore rules
+//
+// Core idea: apps only READ. Every write (clock in/out, edits, approvals,
+// schedules) goes through Cloud Functions, which use the Admin SDK and are
+// not bound by these rules. That is what stops old app copies from
+// overwriting fixed shifts, and what keeps PINs off the phones.
+//
+// Who is who comes from the sign-in token that pinLogin issues:
+//   request.auth.token.cid   -> company id ("pgs", "apex", ...)
+//   request.auth.token.role  -> owner | admin | supervisor | inspector | officer
+//   request.auth.token.posts -> list of post ids the person is assigned to
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() {
+      return request.auth != null && request.auth.token.cid is string;
+    }
+    function inCo(cid) {
+      return signedIn() && request.auth.token.cid == cid;
+    }
+    function role() {
+      return request.auth.token.role;
+    }
+    function me() {
+      return request.auth.uid;
+    }
+    function myPosts() {
+      return request.auth.token.posts is list ? request.auth.token.posts : [];
+    }
+    function isManager(cid) {
+      return inCo(cid) && role() in ['owner', 'admin'];
+    }
+    function supervises(cid, postId) {
+      return inCo(cid) && role() == 'supervisor' && postId in myPosts();
+    }
+    function worksAt(cid, postId) {
+      return inCo(cid) && postId in myPosts();
+    }
+
+    // Nothing is readable or writable unless a rule below says so.
+    // (Server-only collections — pinIndex, pinRefs, rateLimits,
+    //  pushTokens — have no rule at all, so apps can never touch them.)
+
+    // Login-screen branding: the name and logo for one company code. Anyone can look up a code they know
+    // (to show the right logo before sign-in), but nobody can list the codes. Written only by the server.
+    match /branding/{cid} {
+      allow get: if true;
+    }
+
+    match /companies/{cid} {
+      allow read: if inCo(cid);
+
+      match /users/{uid} {
+        allow read: if isManager(cid)
+          || me() == uid
+          || (inCo(cid) && role() == 'supervisor'
+              && resource.data.postIds.hasAny(myPosts()));
+      }
+
+      match /accounts/{id} {
+        allow read: if inCo(cid);
+      }
+
+      match /posts/{postId} {
+        allow read: if inCo(cid);
+      }
+
+      match /assignments/{id} {
+        allow read: if isManager(cid)
+          || supervises(cid, resource.data.postId)
+          || (inCo(cid) && resource.data.userId == me());
+      }
+
+      match /templates/{id} {
+        allow read: if isManager(cid) || supervises(cid, resource.data.postId);
+      }
+
+      match /shifts/{id} {
+        allow read: if isManager(cid)
+          || supervises(cid, resource.data.postId)
+          || (inCo(cid) && resource.data.userId == me())
+          || (resource.data.status == 'open' && worksAt(cid, resource.data.postId));
+      }
+
+      match /claims/{id} {
+        allow read: if isManager(cid)
+          || supervises(cid, resource.data.postId)
+          || (inCo(cid) && resource.data.userId == me());
+      }
+
+      match /swaps/{id} {
+        allow read: if isManager(cid)
+          || supervises(cid, resource.data.postId)
+          || (inCo(cid) && (resource.data.fromUserId == me()
+                            || resource.data.toUserId == me()));
+      }
+
+      match /timeEntries/{id} {
+        allow read: if isManager(cid)
+          || supervises(cid, resource.data.postId)
+          || (inCo(cid) && resource.data.userId == me());
+      }
+
+      match /entryChanges/{id} {
+        allow read: if isManager(cid)
+          || supervises(cid, resource.data.postId)
+          || (inCo(cid) && resource.data.requestedBy == me());
+      }
+
+      match /timeOff/{id} {
+        allow read: if isManager(cid)
+          || (inCo(cid) && (resource.data.userId == me()
+                            || resource.data.approverId == me()));
+      }
+
+      match /ptoBalances/{uid} {
+        allow read: if isManager(cid) || (inCo(cid) && me() == uid);
+      }
+
+      match /holidays/{id} {
+        allow read: if inCo(cid);
+      }
+
+      match /payPeriods/{id} {
+        allow read: if inCo(cid);
+      }
+
+      match /inspections/{id} {
+        allow read: if isManager(cid)
+          || supervises(cid, resource.data.postId)
+          || (inCo(cid) && resource.data.inspectorId == me());
+      }
+
+      match /alerts/{id} {
+        allow read: if (inCo(cid) && resource.data.userId == me())
+          || (isManager(cid) && resource.data.userId == null)
+          || (resource.data.userId == null && supervises(cid, resource.data.postId));
+      }
+
+      match /openings/{id} {
+        allow read: if inCo(cid);
+      }
+
+      match /onboarding/{id} {
+        allow read: if isManager(cid) || (inCo(cid) && resource.data.userId == me());
+      }
+
+      match /auditLog/{id} {
+        allow read: if isManager(cid);
+      }
+    }
+  }
+}

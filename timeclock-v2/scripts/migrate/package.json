@@ -1,0 +1,14 @@
+{
+  "name": "timeclock-v2-migrate",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dry-run": "node migrate.mjs",
+    "migrate": "node migrate.mjs --write",
+    "create-company": "node create-company.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}

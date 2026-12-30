@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+functions/lib/
+*.tsbuildinfo
+.env.local
+.env
+!.env.example
+*-key.json
+pin-pepper-*.txt
+report-*.json
+web/android/
+web/ios/
+.DS_Store
